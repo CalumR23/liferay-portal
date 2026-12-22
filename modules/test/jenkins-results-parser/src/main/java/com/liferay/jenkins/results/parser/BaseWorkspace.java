@@ -114,6 +114,14 @@ public abstract class BaseWorkspace implements Workspace {
 		for (final WorkspaceGitRepository workspaceGitRepository :
 				getWorkspaceGitRepositories()) {
 
+			if (!_isSetUpRequired(workspaceGitRepository)) {
+				System.out.println(
+					"Skipping set up of " +
+						workspaceGitRepository.getDirectoryName());
+
+				continue;
+			}
+
 			Callable<Object> callable = new Callable<Object>() {
 
 				@Override
@@ -255,6 +263,10 @@ public abstract class BaseWorkspace implements Workspace {
 		for (WorkspaceGitRepository workspaceGitRepository :
 				getWorkspaceGitRepositories()) {
 
+			if (!_isSetUpRequired(workspaceGitRepository)) {
+				continue;
+			}
+
 			workspaceGitRepository.writePropertiesFiles();
 		}
 	}
@@ -378,6 +390,37 @@ public abstract class BaseWorkspace implements Workspace {
 		JenkinsResultsParserUtil.getNewThreadPoolExecutor(16, true);
 
 	protected final JSONObject jsonObject;
+
+	private boolean _isSetUpRequired(
+		WorkspaceGitRepository workspaceGitRepository) {
+
+		String directoryName = workspaceGitRepository.getDirectoryName();
+
+		if (directoryName.equals(
+				_primaryWorkspaceGitRepository.getDirectoryName())) {
+
+			return true;
+		}
+
+		String jobName = Environment.get("JOB_NAME");
+
+		try {
+			String setUpRequired = JenkinsResultsParserUtil.getBuildProperty(
+				"workspace.repository.set.up.required", directoryName, jobName,
+				Environment.get("JOB_VARIANT"));
+
+			if (JenkinsResultsParserUtil.isNullOrEmpty(setUpRequired) ||
+				Boolean.parseBoolean(setUpRequired)) {
+
+				return true;
+			}
+		}
+		catch (IOException ioException) {
+			return true;
+		}
+
+		return JenkinsResultsParserUtil.isTopLevelJobName(jobName);
+	}
 
 	private String _removePortalPrivateRepositoryDirName(
 		String workspaceRepositoryDirNames) {
