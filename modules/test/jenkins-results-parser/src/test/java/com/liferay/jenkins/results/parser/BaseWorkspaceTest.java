@@ -7,6 +7,7 @@ package com.liferay.jenkins.results.parser;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -180,6 +181,100 @@ public class BaseWorkspaceTest extends com.liferay.jenkins.results.parser.Test {
 		_testGetWorkspaceRepositoryDirNamesPortalPrivateEnabledCases();
 	}
 
+	@Test
+	public void testSetUp() {
+		_testSetUp(false, _JOB_NAME, _JOB_VARIANT);
+		_testSetUp(true, RandomTestUtil.randomString(), _JOB_VARIANT);
+		_testSetUp(true, _JOB_NAME, "modules-integration-analytics-cloud/0");
+		_testSetUp(true, _JOB_NAME, "modules-unit/0");
+	}
+
+	@Test
+	public void testSetUpPrimaryWorkspaceGitRepository() {
+		_setUpEnvironment(_JOB_NAME, _JOB_VARIANT);
+
+		_setUpBuildProperties();
+
+		WorkspaceGitRepository workspaceGitRepository =
+			_mockWorkspaceGitRepository("liferay-portal");
+
+		BaseWorkspace baseWorkspace = _mockBaseWorkspace(
+			workspaceGitRepository);
+
+		baseWorkspace.setUp();
+
+		_verifySetUp(true, workspaceGitRepository);
+	}
+
+	@Test
+	public void testSetUpTopLevelJob() {
+		_setUpEnvironment(_JOB_NAME, _JOB_VARIANT);
+
+		_setUpBuildProperties();
+
+		JenkinsResultsParserUtil.setTopLevelJobNames(
+			Collections.singleton(_JOB_NAME));
+
+		_testSetUp(true);
+	}
+
+	@Test
+	public void testSetUpWithoutBuildProperty() {
+		_setUpEnvironment(_JOB_NAME, _JOB_VARIANT);
+
+		JenkinsResultsParserUtil.setBuildProperties(new Properties());
+
+		_testSetUp(true);
+	}
+
+	private BaseWorkspace _mockBaseWorkspace(
+		WorkspaceGitRepository primaryWorkspaceGitRepository,
+		WorkspaceGitRepository... workspaceGitRepositories) {
+
+		BaseWorkspace baseWorkspace = Mockito.mock(
+			BaseWorkspace.class, Mockito.CALLS_REAL_METHODS);
+
+		ReflectionTestUtil.setFieldValue(
+			baseWorkspace, "_primaryWorkspaceGitRepository",
+			primaryWorkspaceGitRepository);
+
+		Map<String, WorkspaceGitRepository> workspaceGitRepositoriesMap =
+			new HashMap<>();
+
+		workspaceGitRepositoriesMap.put(
+			primaryWorkspaceGitRepository.getDirectoryName(),
+			primaryWorkspaceGitRepository);
+
+		for (WorkspaceGitRepository workspaceGitRepository :
+				workspaceGitRepositories) {
+
+			workspaceGitRepositoriesMap.put(
+				workspaceGitRepository.getDirectoryName(),
+				workspaceGitRepository);
+		}
+
+		ReflectionTestUtil.setFieldValue(
+			baseWorkspace, "_workspaceGitRepositories",
+			workspaceGitRepositoriesMap);
+
+		return baseWorkspace;
+	}
+
+	private WorkspaceGitRepository _mockWorkspaceGitRepository(
+		String directoryName) {
+
+		WorkspaceGitRepository workspaceGitRepository = Mockito.mock(
+			WorkspaceGitRepository.class);
+
+		Mockito.doReturn(
+			directoryName
+		).when(
+			workspaceGitRepository
+		).getDirectoryName();
+
+		return workspaceGitRepository;
+	}
+
 	private WorkspaceGitRepository _newWorkspaceGitRepository(
 		String directoryName, String name, String upstreamBranchName) {
 
@@ -205,6 +300,34 @@ public class BaseWorkspaceTest extends com.liferay.jenkins.results.parser.Test {
 		).getUpstreamBranchName();
 
 		return workspaceGitRepository;
+	}
+
+	private void _setUpBuildProperties() {
+		Properties buildProperties = new Properties();
+
+		buildProperties.setProperty(
+			"workspace.repository.set.up.required", "true");
+		buildProperties.setProperty(
+			JenkinsResultsParserUtil.combine(
+				"workspace.repository.set.up.required[liferay-portal][",
+				_JOB_NAME, "][modules-integration*]"),
+			"false");
+		buildProperties.setProperty(
+			JenkinsResultsParserUtil.combine(
+				"workspace.repository.set.up.required[liferay-portal][",
+				_JOB_NAME, "][modules-integration-analytics-cloud*]"),
+			"true");
+
+		JenkinsResultsParserUtil.setBuildProperties(buildProperties);
+	}
+
+	private void _setUpEnvironment(String jobName, String jobVariant) {
+		Map<String, String> environmentMap = new HashMap<>();
+
+		environmentMap.put("JOB_NAME", jobName);
+		environmentMap.put("JOB_VARIANT", jobVariant);
+
+		mockEnvironment(environmentMap);
 	}
 
 	private void _testGetWorkspaceRepositoryDirNamesPortalPrivateEnabled(
@@ -299,6 +422,55 @@ public class BaseWorkspaceTest extends com.liferay.jenkins.results.parser.Test {
 			workspaceRepositoryDirNames, null, "liferay-portal", "master",
 			workspaceRepositoryDirNames);
 	}
+
+	private void _testSetUp(boolean expectedSetUp) {
+		WorkspaceGitRepository primaryWorkspaceGitRepository =
+			_mockWorkspaceGitRepository("liferay-portal-ee");
+		WorkspaceGitRepository workspaceGitRepository =
+			_mockWorkspaceGitRepository("liferay-portal");
+
+		BaseWorkspace baseWorkspace = _mockBaseWorkspace(
+			primaryWorkspaceGitRepository, workspaceGitRepository);
+
+		baseWorkspace.setUp();
+
+		_verifySetUp(expectedSetUp, workspaceGitRepository);
+		_verifySetUp(true, primaryWorkspaceGitRepository);
+	}
+
+	private void _testSetUp(
+		boolean expectedSetUp, String jobName, String jobVariant) {
+
+		_setUpEnvironment(jobName, jobVariant);
+
+		_setUpBuildProperties();
+
+		_testSetUp(expectedSetUp);
+	}
+
+	private void _verifySetUp(
+		boolean expectedSetUp, WorkspaceGitRepository workspaceGitRepository) {
+
+		int times = 0;
+
+		if (expectedSetUp) {
+			times = 1;
+		}
+
+		Mockito.verify(
+			workspaceGitRepository, Mockito.times(times)
+		).setUp();
+
+		Mockito.verify(
+			workspaceGitRepository, Mockito.times(times)
+		).writePropertiesFiles();
+	}
+
+	private static final String _JOB_NAME =
+		"test-portal-acceptance-pullrequest-downstream(release)";
+
+	private static final String _JOB_VARIANT =
+		"modules-integration-postgresql163/0";
 
 	private final ExecutorService _executorService =
 		Executors.newFixedThreadPool(2);
